@@ -376,3 +376,6 @@ tr:hover td { background: var(--input-bg); }
   main { padding: 0 0.6rem; }
   .tarjeta { padding: 1.2rem; }
 }
+
+/* V2 */
+.login-v2{min-height:100vh;display:grid;place-items:center;background:#edf3f7;padding:20px}.login-card{width:min(100%,430px);margin:0;padding:32px;background:white;border:1px solid #d8e3ec;border-radius:20px;box-shadow:0 12px 40px #15365016;text-align:center;color:#17334d}.login-card form{text-align:left;margin:24px 0}.login-card h1{font-size:2rem;margin:12px 0}.login-card .eyebrow{font-size:.72rem;letter-spacing:.08em;font-weight:700}.login-card #error{color:#a12626;min-height:1.3rem}.graf-fila{margin:12px 0;font-size:.85rem}.graf-barra{background:#287c91;height:13px;border-radius:4px;margin-top:5px}.menu button{width:auto;margin:0;padding:8px 12px;font-size:.8rem}.login-card input{width:100%;box-sizing:border-box}

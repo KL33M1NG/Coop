@@ -1,6 +1,7 @@
 let TURNO_ACTUAL = null; 
 
-document.addEventListener('DOMContentLoaded', async () => {
+listo.then(async ok => {
+  if(!ok)return;
   document.getElementById('saludoBienvenida').textContent = saludoSegunHora();
   await verificarTurno();
   await cargarServicios();
@@ -10,10 +11,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 async function verificarTurno() {
   try {
     const r = await API.turnoActivo();
+    if(!r.ok)throw Error(r.error);
     if (r.turno_id) {
       TURNO_ACTUAL = r;
       document.getElementById('estadoTurno').innerHTML =
-        `<i class="fas fa-circle" style="color:#38a169;font-size:0.6rem;vertical-align:middle;"></i> TURNO ACTIVO — ${r.vendedor} — INICIADO ${r.inicio}`;
+        `<i class="fas fa-circle" style="color:#38a169;font-size:0.6rem;vertical-align:middle;"></i> TURNO ACTIVO — ${esc(r.vendedor)} — INICIADO ${esc(r.inicio)}`;
       document.getElementById('seccionIniciarTurno').style.display = 'none';
       document.getElementById('seccionVenta').style.display = 'block';
       document.getElementById('seccionFinalizar').style.display = 'block';
@@ -33,6 +35,7 @@ async function verificarTurno() {
 async function cargarServicios() {
   try {
     const r = await API.listarServicios();
+    if(!r.ok)throw Error(r.error);
     const sel = document.getElementById('servicio');
     sel.innerHTML = '';
     (r.servicios || []).forEach(s => {
@@ -95,7 +98,13 @@ async function generarBono() {
   if (!servicio) { mostrarToast('SELECCIONE UN SERVICIO', 'error'); return; }
   if (medio === 'TRANSFERENCIA' && !titular) { mostrarToast('INGRESE EL TITULAR DE LA TRANSFERENCIA', 'error'); return; }
 
+  const datos={turno_id:TURNO_ACTUAL.turno_id,monto:Number(monto),medio_pago:medio,titular_transferencia:titular,servicio};
+  const firma=JSON.stringify(datos);let pendiente;
+  try{pendiente=JSON.parse(sessionStorage.getItem('coop_venta_pendiente')||'null');}catch(e){}
+  if(pendiente && pendiente.firma!==firma){if(!confirm('Hay una venta pendiente de confirmación. Revise con administración antes de iniciar otra. ¿Continuar?'))return;pendiente=null;}
+  if(!pendiente){pendiente={firma,id:crypto.randomUUID()};sessionStorage.setItem('coop_venta_pendiente',JSON.stringify(pendiente));}
   const r = await API.registrarVenta({
+    solicitud_id:pendiente.id,
     turno_id: TURNO_ACTUAL.turno_id,
     vendedor: TURNO_ACTUAL.vendedor,
     monto: Number(monto),
@@ -106,6 +115,7 @@ async function generarBono() {
 
   if (!r.ok) { mostrarToast('ERROR AL REGISTRAR: ' + r.error, 'error'); return; }
 
+  sessionStorage.removeItem('coop_venta_pendiente');
   document.getElementById('tkFecha').textContent = 'FECHA: ' + r.fecha;
   document.getElementById('tkHora').textContent  = 'HORA: '  + r.hora;
   document.getElementById('tkMonto').textContent = 'MONTO: $' + r.monto;
@@ -113,7 +123,7 @@ async function generarBono() {
 
   setTimeout(() => window.print(), 250);
 
-  mostrarToast('BONO REGISTRADO E IMPRESO', 'success');
+  mostrarToast('BONO REGISTRADO; IMPRESIÓN SOLICITADA', 'success');
 
   document.getElementById('monto').value = '';
   document.getElementById('titularTransferencia').value = '';
@@ -127,6 +137,14 @@ async function finalizarTurno() {
   const r = await API.finalizarTurno(TURNO_ACTUAL.turno_id);
   if (!r.ok) { mostrarToast('ERROR: ' + r.error, 'error'); return; }
 
+  document.getElementById('seccionVenta').style.display='none';
+  document.getElementById('seccionFinalizar').style.display='none';
+  document.getElementById('estadoTurno').textContent='TURNO CERRADO Y GUARDADO';
+  const panel=document.createElement('section');panel.className='tarjeta';
+  const h=document.createElement('h3');h.textContent='RESUMEN FINAL DEL TURNO';
+  const detalle=document.createElement('p');detalle.textContent=`${r.vendedor} · ${r.cantidad} bonos · Total $${r.total} · Cierre ${r.fecha_cierre} ${r.hora_cierre}`;
+  const boton=document.createElement('button');boton.textContent='INICIAR NUEVO TURNO';boton.onclick=()=>location.reload();panel.append(h,detalle,boton);document.querySelector('main').append(panel);
+  if(!window.jspdf){mostrarToast('Turno guardado; PDF no disponible','error');return;}
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
 
@@ -143,11 +161,12 @@ async function finalizarTurno() {
 
   let y = 105;
   Object.keys(r.porServicio || {}).forEach(s => {
+    if(y>275){doc.addPage();y=20;}
     doc.text(`${s}: ${r.porServicio[s].cantidad} bonos — $${r.porServicio[s].monto}`, 25, y);
     y += 8;
   });
 
   doc.save(`Turno_${r.turno_id}.pdf`);
   mostrarToast('TURNO FINALIZADO — PDF DESCARGADO', 'success');
-  setTimeout(() => location.reload(), 1500);
+
 }

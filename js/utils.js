@@ -65,6 +65,7 @@ function conCarga(boton, textoCarga, fn) {
   boton.innerHTML = `<span class="spinner" style="width:14px;height:14px;border-width:2px;display:inline-block;margin-right:6px;vertical-align:middle;"></span>${textoCarga}`;
   return Promise.resolve()
     .then(fn)
+    .catch(e=>mostrarToast(e.message || 'Error de conexión', 'error'))
     .finally(() => {
       boton.disabled = false;
       boton.innerHTML = original;

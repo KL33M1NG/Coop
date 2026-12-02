@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/estilos.css">
 </head>
-<body>
+<body data-rol="ADMIN" style="visibility:hidden">
 
 <header class="encabezado">
   <img src="https://i.ibb.co/q3ZH8jS5/Coop-Logo-II.png" alt="Logo" class="logo">
@@ -23,7 +23,7 @@
 </header>
 
 <nav class="menu">
-  <a href="index.html"><i class="fas fa-cash-register"></i> VENTA</a>
+  <a href="ventas.html"><i class="fas fa-cash-register"></i> VENTA</a>
   <a href="historial.html" class="activo"><i class="fas fa-list"></i> HISTORIAL</a>
   <a href="ingresos.html"><i class="fas fa-chart-line"></i> INGRESOS</a>
   <a href="tutorial.html"><i class="fas fa-book"></i> TUTORIAL</a>
@@ -58,12 +58,14 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/utils.js"></script>
+<script src="js/auth.js"></script>
 <script>
 let VENTAS_ACTUALES = [];
 let FILTRO_ACTUAL = 'dia';
 
 async function cargar(filtro, boton) {
   FILTRO_ACTUAL = filtro;
+  VENTAS_ACTUALES=[];
 
   // Resaltar botón activo
   document.querySelectorAll('.filtros button').forEach(b => b.classList.remove('principal'));
@@ -95,12 +97,12 @@ async function cargar(filtro, boton) {
 
     VENTAS_ACTUALES.forEach(v => {
       html += `<tr>
-        <td>${v[1]}</td>
-        <td>${String(v[2]).substring(0,5)}</td>
-        <td>${v[4]}</td>
-        <td><strong>$${v[5]}</strong></td>
-        <td>${v[6]}</td>
-        <td>${v[8]}</td>
+        <td>${esc(v[1])}</td>
+        <td>${esc(String(v[2]).substring(0,5))}</td>
+        <td>${esc(v[4])}</td>
+        <td><strong>$${esc(v[5])}</strong></td>
+        <td>${esc(v[6])}</td>
+        <td>${esc(v[8])}</td>
       </tr>`;
     });
     html += '</tbody></table>';
@@ -110,7 +112,7 @@ async function cargar(filtro, boton) {
     document.getElementById('contenedorTabla').innerHTML =
       `<div class="cargando" style="color:#e53e3e;">
         <i class="fas fa-exclamation-triangle" style="font-size:2rem;"></i>
-        <p>ERROR: ${e.message}</p>
+        <p>ERROR: ${esc(e.message)}</p>
       </div>`;
     mostrarToast('ERROR AL CARGAR HISTORIAL', 'error');
   }
@@ -141,9 +143,7 @@ function exportarPDF() {
   mostrarToast('PDF EXPORTADO', 'success');
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  cargar('dia', document.querySelector('.filtros button'));
-});
+listo.then(ok=>{if(ok)cargar('dia', document.querySelector('.filtros button'));});
 </script>
 </body>
 </html>

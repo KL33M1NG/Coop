@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ingresos y Estadísticas - Cooperadora HSJB</title>
   <link rel="stylesheet" href="css/estilos.css">
   <style>
@@ -14,7 +14,7 @@
     @media(max-width: 700px){ .grid { grid-template-columns: 1fr; } }
   </style>
 </head>
-<body>
+<body data-rol="ADMIN" style="visibility:hidden">
 
 <header class="encabezado">
   <img src="https://i.ibb.co/q3ZH8jS5/Coop-Logo-II.png" alt="Logo" class="logo">
@@ -22,7 +22,7 @@
 </header>
 
 <nav class="menu">
-  <a href="index.html">VENTA</a>
+  <a href="ventas.html">VENTA</a>
   <a href="historial.html">HISTORIAL</a>
   <a href="ingresos.html">INGRESOS Y ESTADÍSTICAS</a>
   <a href="tutorial.html">TUTORIAL</a>
@@ -35,11 +35,11 @@
       <button onclick="cargar('dia')">DÍA</button>
       <button onclick="cargar('semana')">SEMANA</button>
       <button onclick="cargar('mes')">MES</button>
-      <button onclick="cargar('anio')">AÑO</button>
+      <button onclick="cargar('anio')">AÑO</button><button onclick="cargar('todo')">TODO</button>
       <button onclick="exportarPDF()" class="principal">EXPORTAR PDF</button>
     </div>
 
-    <p id="totales"></p>
+    <p id="totales"></p><div class="grid"><div><h3>RECAUDACIÓN POR DÍA</h3><div id="grafDia"></div></div><div><h3>MEDIOS DE PAGO</h3><div id="grafMedio"></div></div></div>
 
     <div class="grid">
       <div>
@@ -63,14 +63,20 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/utils.js"></script>
+<script src="js/auth.js"></script>
 <script>
 let DATA_ACTUAL = null;
 let FILTRO_ACTUAL = 'dia';
 
 async function cargar(filtro) {
   FILTRO_ACTUAL = filtro;
+  DATA_ACTUAL=null;
+  document.getElementById('totales').textContent='Cargando...';
+  try {
   const r = await API.obtenerEstadisticas(filtro);
+  if(!r.ok)throw Error(r.error);
   DATA_ACTUAL = r;
+  barras('grafDia',r.porDia);barras('grafMedio',r.porMedio);
 
   document.getElementById('totales').textContent =
     `TOTAL BONOS: ${r.cantidad} — RECAUDACIÓN: $${r.total}`;
@@ -78,17 +84,20 @@ async function cargar(filtro) {
   const ts = document.querySelector('#tablaServicios tbody');
   ts.innerHTML = '';
   Object.keys(r.porServicio || {}).forEach(s => {
-    ts.innerHTML += `<tr><td>${s}</td><td>${r.porServicio[s].cantidad}</td><td>$${r.porServicio[s].monto}</td></tr>`;
+    ts.innerHTML += `<tr><td>${esc(s)}</td><td>${r.porServicio[s].cantidad}</td><td>$${r.porServicio[s].monto}</td></tr>`;
   });
 
   const tv = document.querySelector('#tablaVendedores tbody');
   tv.innerHTML = '';
   Object.keys(r.porVendedor || {}).forEach(v => {
-    tv.innerHTML += `<tr><td>${v}</td><td>${r.porVendedor[v].cantidad}</td><td>$${r.porVendedor[v].monto}</td></tr>`;
+    tv.innerHTML += `<tr><td>${esc(v)}</td><td>${r.porVendedor[v].cantidad}</td><td>$${r.porVendedor[v].monto}</td></tr>`;
   });
+  }catch(e){document.getElementById('totales').textContent=e.message; for(const id of ['grafDia','grafMedio'])document.getElementById(id).replaceChildren();document.querySelectorAll('tbody').forEach(t=>t.replaceChildren());}
 }
+function barras(id,data){const el=document.getElementById(id);el.replaceChildren();const items=Object.entries(data||{});const max=Math.max(1,...items.map(x=>x[1].monto));for(const [k,v] of items){const row=document.createElement('div');row.className='graf-fila';const label=document.createElement('span');label.textContent=k+' · $'+v.monto.toLocaleString('es-AR');const bar=document.createElement('div');bar.className='graf-barra';bar.style.width=(v.monto/max*100)+'%';row.append(label,bar);el.append(row);}}
 
 function exportarPDF() {
+  if(!DATA_ACTUAL)return;
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   doc.setFontSize(14);
@@ -116,7 +125,7 @@ function exportarPDF() {
   doc.save(`Ingresos_${FILTRO_ACTUAL}.pdf`);
 }
 
-cargar('dia');
+listo.then(ok=>{if(ok)cargar('dia');});
 </script>
 </body>
 </html>
