@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict');
+const {drain,singleFlight}=require('../pwa-piloto/sync.js');
+(async()=>{
+ const rows=[{id:'open',seq:1},{id:'sale-a',seq:2,bono:'000012'},{id:'sale-b',seq:3,bono:'000012'},{id:'close',seq:4}];
+ const server=new Map(), confirmed=new Set(), sent=[];
+ let fail=true;
+ const pending=async()=>rows.filter(r=>!confirmed.has(r.id)).reverse();
+ const send=async op=>{sent.push(op.id);server.set(op.id,op);if(op.id==='sale-a'&&fail){fail=false;throw Error('response lost');}return {ok:true,id:op.id,seq:op.seq};};
+ const ack=async(id)=>confirmed.add(id);
+ let result=await drain({pending,send,ack});
+ assert.equal(result.code,'NETWORK');assert.equal(confirmed.size,1);assert.equal(server.size,2);
+ result=await drain({pending,send,ack});assert.equal(result.ok,true);assert.equal(server.size,4);assert.equal(confirmed.size,4);
+ assert.deepEqual(sent,['open','sale-a','sale-a','sale-b','close']);
+ const wrong=await drain({pending:async()=>[rows[0]],send:async()=>({ok:true,id:'wrong',seq:1}),ack:async()=>assert.fail('wrong ack')});
+ assert.equal(wrong.code,'INVALID_ACK');
+ const denied=await drain({pending:async()=>[rows[0]],send:async()=>({ok:false,codigo:'SIN_SESION'}),ack:async()=>assert.fail('unauthorized ack')});
+ assert.equal(denied.code,'SIN_SESION');
+ let calls=0;const run=singleFlight(async()=>++calls);await Promise.all([run(),run()]);assert.equal(calls,1);
+ console.log('OK: FIFO, respuesta perdida, dos bonos con igual número visible, rechazo de confirmación incorrecta, sesión vencida y single-flight.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
