@@ -1,4 +1,4 @@
-const URL_API = 'https://script.google.com/macros/s/AKfycbyD55uxJu9kLsZd1eOL_NXHYYRoNX2y7konH6qH5_HuQWVBILE2U9-5Vilgd0R_j13S/exec';
+const URL_API = 'https://script.google.com/macros/s/AKfycbwGRLT16ItZ83KJ0qJWPFMwF5w6Pw39SSQ02bqhMp3HC5IIMyc-LO9K439ToG31CYjYNQ/exec';
 
 async function llamarAPI(accion, datos = {}) {
   if(!URL_API.startsWith('https://script.google.com/macros/s/'))throw Error('Configure la URL de la aplicación V2 antes de usarla');
