@@ -28,3 +28,11 @@ Actualmente iniciarTurno genera ID y hora en servidor; finalizarTurno usa fecha 
 8. Comparar cantidades e importes locales con las hojas de pruebas y validar impresión.
 
 El piloto publicado en esta rama solo cubre persistencia local de datos ficticios. No incluye este contrato operativo ni puede sincronizar con ninguna API.
+
+## Identificación de bonos (decisión aprobada)
+- Número visible de seis dígitos como texto (000000–999999), generado mediante crypto.getRandomValues y reservado en la misma transacción IndexedDB que guarda la venta. Verificar colisiones contra el historial local conservado; nunca modificar el número al reintentar.
+- UUID de la operación como clave técnica única e inmutable. El número visible no es clave primaria ni se utiliza para actualizar filas. Un UUID repetido con contenido idéntico es un reintento; con contenido distinto es conflicto.
+- Tanto online como offline, guardar primero localmente y enviar por la misma cola FIFO. No adelantar ventas nuevas a aperturas o ventas pendientes.
+- En Sheets conservar ID histórico y almacenar UUID y número visible en columnas nuevas de texto. No convertir a número ni perder ceros iniciales. No renumerar bonos históricos.
+- Si dos terminales, restauraciones o registros históricos producen un mismo número visible, conservar ambos UUID y registrar la colisión para administración; no sobrescribir ni renumerar un comprobante impreso. Para búsqueda inequívoca usar también fecha/turno o UUID. Una sola terminal reduce este riesgo, no lo elimina.
+- Pruebas adicionales: números con cero inicial, colisión local forzada, dos UUID con igual número visible en servidor, reintento tras respuesta perdida, alternancia offline/online y persistencia de los identificadores después de reiniciar.
