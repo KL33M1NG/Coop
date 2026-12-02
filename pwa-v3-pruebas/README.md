@@ -1,0 +1,23 @@
+# Cooperadora HISJB V3 · Caja integrada experimental
+
+**No utilizar en producción.** Esta carpeta es independiente de `pwa-piloto` y de V2. Servir por HTTPS o localhost. La base IndexedDB `coop-v3-authorized-test-only` no importa datos de otros entornos. Únicamente datos ficticios.
+
+Requiere el backend privado **COOP-V3-BACKEND-INTEGRADO-PRUEBAS.zip** (protocolo 1). El backend viejo no anuncia este protocolo: el cliente lo rechaza antes de enviar la clave.
+
+1. Preparar el proyecto y planilla de pruebas según docs/INTEGRACION-V3-PRUEBAS.md. Configurar las claves de prueba exclusivamente en el proyecto privado.
+2. Abrir esta carpeta en Chrome o Edge, copiar el UUID de terminal desde la pantalla, y configurar en el proyecto experimental las propiedades `COOP_V3_ENVIRONMENT=coop-v3-test` y `COOP_V3_TERMINAL=<UUID>`. No hacerlo en producción.
+3. Desplegar el proyecto experimental y copiar su URL /exec. Introducirla en esta pantalla y usar la clave VENTAS experimental. El cliente exige un marcador de entorno, rol VENTAS, terminal registrada, catálogo y secuencia compatibles.
+4. Abrir turno, desconectar red, registrar dos ventas de ejemplo, reconectar y comprobar las confirmaciones en Sheets. Cerrar turno y comprobar total. Los UUID son la identidad, no los seis dígitos visibles.
+
+La sesión local dura hasta ocho horas en la pestaña que inició sesión online. No persiste claves ni tokens y no habilita un nuevo acceso sin conexión tras recargar/cerrar. La cola sí persiste. Si vence el token remoto, conservar la cola y reingresar online. No borrar IndexedDB, no cambiar terminal ni URL para resolver conflictos. Se bloquea una segunda pestaña mediante Web Locks.
+
+No es todavía un sistema de enrolamiento criptográfico ni una garantía de seguridad contra manipulación local del navegador. Tampoco implementa restauración de respaldo. Validar CORS, Service Worker, almacenamiento, permisos de despliegue, comportamiento real de Sheets y recuperación ante fallas antes de incorporar otros usuarios. No desplegar a caja V2.
+
+Pruebas sin red:
+
+```sh
+node pruebas/test-core-v3.cjs
+node pruebas/test-sync.cjs
+node pruebas/test-transport.cjs
+node pruebas/test-integracion-v3.cjs /ruta/privada/Codigo.js
+```

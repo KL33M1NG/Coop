@@ -1,0 +1,100 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const DB='coop-v3-authorized-test-only';
+const TTL=8*60*60*1000;
+let db, token=null, expires=0, transport, endpoint, busy=false, active=false;
+const request=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+const complete=tx=>new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transacción cancelada'));tx.onerror=()=>reject(tx.error);});
+async function transaction(mode,fn){
+ const tx=db.transaction(['state','ops'],mode),done=complete(tx);
+ try{const result=await fn(tx.objectStore('state'),tx.objectStore('ops'));await done;return result;}
+ catch(e){try{tx.abort();}catch(_){}await done.catch(()=>{});throw e;}
+}
+const snapshot=()=>transaction('readonly',async(s,o)=>({state:await request(s.get('main')),rows:await request(o.getAll())}));
+function usable(){return active&&Date.now()<expires;}
+function random(){const a=new Uint32Array(1);do{crypto.getRandomValues(a);}while(a[0]>=4294000000);return String(a[0]%1000000).padStart(6,'0');}
+async function post(url,data){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+ try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data),credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(timer);}
+}
+function checkUrl(url){return CoopTestTransport.createTransport({url,terminal:'00000000-0000-4000-8000-000000000000',getToken:()=>null});}
+async function marker(url){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ try{const r=await fetch(url,{credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Backend no disponible');const data=await r.json();if(data.environment!=='coop-v3-test'||data.protocol!==1)throw Error('Backend no identifica el entorno V3 experimental');}finally{clearTimeout(timer);}
+}
+async function login(e){
+ e.preventDefault();if(busy)return;busy=true;$('loginButton').disabled=true;
+ try{
+  const url=$('endpoint').value.trim();checkUrl(url);const snap=await snapshot();
+  if(snap.state.endpoint&&snap.state.endpoint!==url)throw Error('Esta terminal está vinculada a otra implementación. No reiniciar registros.');
+  await marker(url);
+  const result=await post(url,{accion:'login',clave:$('password').value});
+  if(!result.ok||result.rol!=='VENTAS'||!result.token)throw Error('Acceso VENTAS no válido');
+  const remote=await post(url,{accion:'terminalV3Status',token:result.token,terminal:snap.state.terminal});
+  CoopV3Core.verifyState(snap.state,remote);
+  const t=CoopTestTransport.createTransport({url,terminal:snap.state.terminal,getToken:()=>token});
+  token=result.token;const catalog=await t.services();
+  if(!catalog.ok||!Array.isArray(catalog.servicios)||!catalog.servicios.length||catalog.servicios.some(x=>typeof x!=='string'))throw Error('Catálogo experimental no válido');
+  await transaction('readwrite',async(s)=>{const current=await request(s.get('main'));if(current.lastSeq!==snap.state.lastSeq)throw Error('Estado local cambió');s.put({...current,endpoint:url,services:[...new Set(catalog.servicios)]},'main');});
+  endpoint=url;transport=t;expires=Date.now()+TTL;active=true;$('login').hidden=true;$('logout').hidden=false;$('panel').hidden=false;
+  await render();await sync();
+ }catch(err){token=null;active=false;$('message').textContent=err.message;}
+ finally{$('password').value='';busy=false;$('loginButton').disabled=false;}
+}
+async function apply(kind,data={}){
+ if(!usable())throw Error('Sesión local vencida; ingresá online');
+ return transaction('readwrite',async(s,o)=>{
+  if(!usable())throw Error('Acceso vencido');const state=await request(s.get('main')),rows=await request(o.getAll());
+  const next=CoopV3Core.build({state,kind,data,rows,uuid:()=>crypto.randomUUID(),now:()=>new Date().toISOString(),random});
+  o.add(next.op);s.put(next.state,'main');return next.op;
+ });
+}
+async function ack(id,seq,receipt){
+ await transaction('readwrite',async(s,o)=>{const row=await request(o.get(seq)),state=await request(s.get('main'));if(row?.id!==id)throw Error('UUID incorrecto');const next=CoopV3Core.confirm(state,row,receipt);o.put({...row,ack:new Date().toISOString()});s.put(next,'main');});
+}
+const sync=CoopSync.singleFlight(async()=>{
+ if(!usable()||!navigator.onLine||!token||!transport)return;
+ try{const r=await CoopSync.drain({pending:async()=>usable()?(await snapshot()).rows.filter(x=>!x.ack):[],send:async(row)=>usable()?transport.send(row):{ok:false,codigo:'SIN_SESION'},ack,onStatus:status=>{$('syncInfo').textContent=status;}});
+ if(r.code==='SIN_SESION'){token=null;$('syncInfo').textContent='Sesión remota vencida. Cerrá sesión e ingresá online; la cola se conserva.';}
+ else if(!r.ok)$('syncInfo').textContent='Pendientes conservados: '+r.code;
+ }catch(e){$('syncInfo').textContent='Sincronización detenida: '+e.message;}finally{await render();}
+});
+async function render(){
+ if(!usable())return;const {state,rows}=await snapshot();if(!usable())return;
+ const turn=state.turn,sales=rows.filter(x=>x.kind==='SALE');
+ $('status').textContent=navigator.onLine?'Conexión disponible':'Sin conexión · guardado local';
+ $('pending').textContent=sales.filter(x=>!x.ack).length;$('ops').textContent=rows.filter(x=>!x.ack).length;$('confirmed').textContent=sales.filter(x=>x.ack).length;
+ $('turn').textContent=turn?turn.seller+' · '+turn.count+' bonos · $'+turn.total:'Sin turno activo';$('open').hidden=!!turn;$('sale').hidden=!turn;$('close').hidden=!turn;
+ if([...$('service').options].map(x=>x.value).join('|')!==state.services.join('|'))$('service').replaceChildren(...state.services.map(x=>new Option(x,x)));
+ $('rows').replaceChildren(...rows.slice(-20).reverse().map(x=>{const li=document.createElement('li');li.textContent=x.seq+' · '+x.kind+(x.bono?' · '+x.bono:'')+' · '+(x.ack?'Confirmado':'Pendiente');return li;}));
+ const last=sales.at(-1);$('print').hidden=!last;$('ticket').hidden=!last;if(last)$('ticket').textContent=['COOPERADORA HISJB','PRUEBA - SIN VALOR','BONO '+last.bono,'UUID '+last.id,last.at,last.data.service,'$'+last.data.amount,last.data.method].join('\n');
+}
+async function run(fn){if(busy||!usable())return;busy=true;try{await fn();await render();$('message').textContent='Guardado local';void sync();}catch(e){$('message').textContent=e.message;}finally{busy=false;}}
+async function logout(){
+ const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('rows').replaceChildren();$('login').hidden=false;$('logout').hidden=true;$('status').textContent='Sesión cerrada; cola conservada';
+ if(oldToken&&navigator.onLine){try{await post(oldEndpoint,{accion:'logout',token:oldToken});}catch(_){}}
+}
+$('login').onsubmit=login;$('logout').onclick=logout;$('sync').onclick=sync;
+$('open').onsubmit=e=>{e.preventDefault();run(()=>apply('OPEN',{seller:$('seller').value}));};
+$('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';});};
+$('close').onclick=()=>{if(confirm('Cerrar turno experimental?'))run(()=>apply('CLOSE'));};
+$('method').onchange=()=>{$('holderLabel').hidden=$('method').value!=='TRANSFERENCIA';$('holder').required=!$('holderLabel').hidden;};
+$('print').onclick=()=>{if(usable())window.print();};
+$('persist').onclick=async()=>{$('message').textContent=await navigator.storage?.persist?.()?'Persistencia concedida':'Persistencia no concedida';};
+$('backup').onclick=()=>run(async()=>{const {state,rows}=await snapshot(),blob=new Blob([JSON.stringify({format:'coop-v3-test-backup-1',state:{...state,endpoint:undefined},rows},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='coop-v3-test-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+window.addEventListener('online',()=>{void render();void sync();});window.addEventListener('offline',()=>void render());
+setInterval(()=>{if(active&&!usable())void logout();else if(usable())void sync();},30000);
+async function init(){
+ if(!navigator.locks)throw Error('Este navegador no admite bloqueo de terminal. Usá Chrome o Edge actualizado.');
+ // Hold an exclusive lock for the lifetime of this document; no second tab can mutate queue.
+ await navigator.locks.request(DB,{ifAvailable:true},async lock=>{
+  if(!lock)throw Error('Otra pestaña tiene abierta esta terminal');
+  const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{r.result.createObjectStore('state');r.result.createObjectStore('ops',{keyPath:'seq'});};db=await request(r);
+  await transaction('readwrite',async(s)=>{if(!await request(s.get('main')))s.put({terminal:crypto.randomUUID(),lastSeq:0,confirmedSeq:0,turn:null,services:[]},'main');});
+  const {state}=await snapshot();$('terminal').textContent=state.terminal;$('endpoint').value=state.endpoint||'';$('endpoint').readOnly=!!state.endpoint;$('loginButton').disabled=false;
+  $('status').textContent='Requiere validación online de terminal experimental';
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>{$('message').textContent='No se pudo preparar la interfaz offline: '+e.message;});
+  await new Promise(()=>{});
+ });
+}
+init().catch(e=>{$('status').textContent=e.message;});

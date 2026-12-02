@@ -49,6 +49,7 @@ function request(body) { return JSON.parse(ctx.doPost({ postData: { contents: JS
   let token = request({ accion:'login', clave:salesKey }).token;
   assert.ok(token);
   props.set('COOP_V3_TERMINAL',terminal);
+  props.set('COOP_V3_ENVIRONMENT','coop-v3-test');
   const turnId = crypto.randomUUID(), at = new Date().toISOString();
   const op = (seq,kind,data,bono) => ({
     id: kind === 'OPEN' ? turnId : crypto.randomUUID(), seq, kind, turnId, at, data, bono,
