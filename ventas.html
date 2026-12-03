@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/estilos.css">
+  <link rel="stylesheet" href="css/ticket.css?v=2">
 </head>
 <body data-rol="VENTAS" style="visibility:hidden">
 
@@ -92,22 +93,31 @@
 
 <!-- TICKET (solo visible al imprimir) -->
 <div id="ticket" class="ticket-print">
-  <div class="centro bold">COOPERADORA</div>
-  <div class="centro bold">HOSPITAL SAN JUAN BAUTISTA</div>
-  <div class="centro">--------------------------------</div>
-  <div id="tkFecha" class="centro"></div>
-  <div id="tkHora" class="centro"></div>
-  <div class="centro">--------------------------------</div>
-  <div id="tkMonto" class="centro bold"></div>
-  <div id="tkServicio" class="centro"></div>
-  <div class="centro">--------------------------------</div>
-  <div class="centro bold">¡GRACIAS POR SU COLABORACIÓN!</div>
+  <div class="ticket-copy">
+    <div class="ticket-name">COOPERADORA HISJB</div>
+    <div class="ticket-copy-label">BONO · ORIGINAL</div>
+    <div class="ticket-date" data-ticket-field="fecha"></div>
+    <div class="ticket-amount" data-ticket-field="monto"></div>
+    <div class="ticket-service" data-ticket-field="servicio"></div>
+    <div class="ticket-thanks">¡GRACIAS POR SU COLABORACIÓN!</div>
+  </div>
+  <div class="ticket-cut"></div>
+  <div class="ticket-copy">
+    <div class="ticket-name">COOPERADORA HISJB</div>
+    <div class="ticket-copy-label">BONO · COPIA</div>
+    <div class="ticket-date" data-ticket-field="fecha"></div>
+    <div class="ticket-amount" data-ticket-field="monto"></div>
+    <div class="ticket-service" data-ticket-field="servicio"></div>
+    <div class="ticket-thanks">¡GRACIAS POR SU COLABORACIÓN!</div>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/utils.js"></script>
 <script src="js/auth.js"></script>
-<script src="js/venta.js"></script>
+<script src="js/ticket.js?v=2"></script>
+<script src="js/venta.js?v=2"></script>
 </body>
 </html>
+

@@ -116,10 +116,7 @@ async function generarBono() {
   if (!r.ok) { mostrarToast('ERROR AL REGISTRAR: ' + r.error, 'error'); return; }
 
   sessionStorage.removeItem('coop_venta_pendiente');
-  document.getElementById('tkFecha').textContent = 'FECHA: ' + r.fecha;
-  document.getElementById('tkHora').textContent  = 'HORA: '  + r.hora;
-  document.getElementById('tkMonto').textContent = 'MONTO: $' + r.monto;
-  document.getElementById('tkServicio').textContent = r.servicio;
+  prepararTicketBono(r);
 
   setTimeout(() => window.print(), 250);
 
@@ -170,3 +167,4 @@ async function finalizarTurno() {
   mostrarToast('TURNO FINALIZADO — PDF DESCARGADO', 'success');
 
 }
+

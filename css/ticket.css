@@ -1,0 +1,54 @@
+/* Ticket térmico V2: dos ejemplares en una sola tira, sin la altura del sitio. */
+#ticket { display: none; }
+#ticket.ticket-measuring {
+  display: block;
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  visibility: hidden;
+}
+#ticket,
+#ticket.ticket-measuring {
+  width: 48mm;
+  padding: 1mm 0;
+  color: #000;
+  background: #fff;
+  font: 10pt/1.1 Arial, Helvetica, sans-serif;
+  text-align: center;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+#ticket .ticket-copy { break-inside: avoid; page-break-inside: avoid; }
+#ticket .ticket-name { font-size: 10pt; font-weight: 800; }
+#ticket .ticket-copy-label { font-size: 8pt; font-weight: 700; margin-top: .5mm; }
+#ticket .ticket-date { font-size: 9pt; margin-top: 1mm; }
+#ticket .ticket-amount { font-size: 14pt; font-weight: 800; margin: .7mm 0; }
+#ticket .ticket-service { font-size: 10pt; font-weight: 700; }
+#ticket .ticket-thanks { font-size: 8.5pt; font-weight: 700; margin-top: 1mm; }
+#ticket .ticket-cut { border-top: 1px dashed #000; margin: 2mm 0; }
+@media print {
+  @page { size: 58mm 72mm; margin: 0; }
+  html, body {
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    overflow: visible !important;
+  }
+  body > :not(#ticket) { display: none !important; }
+  #ticket, #ticket * { visibility: visible !important; }
+  #ticket {
+    display: block !important;
+    position: static !important;
+    width: 48mm !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 auto !important;
+    padding: 1mm 0 !important;
+    font: 10pt/1.1 Arial, Helvetica, sans-serif !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+}
