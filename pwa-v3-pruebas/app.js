@@ -75,11 +75,17 @@ async function render(){
  if([...$('service').options].map(x=>x.value).join('|')!==state.services.join('|'))$('service').replaceChildren(...state.services.map(x=>new Option(x,x)));
  $('rows').replaceChildren(...rows.slice(-20).reverse().map(x=>{const li=document.createElement('li');li.textContent=x.seq+' · '+x.kind+(x.bono?' · '+x.bono:'')+' · '+(x.ack?'Confirmado':'Pendiente');return li;}));
  const last=sales.at(-1);$('print').hidden=!last;$('ticket').hidden=!last;if(last)$('ticket').textContent=['COOPERADORA HISJB','PRUEBA - SIN VALOR','BONO '+last.bono,'UUID '+last.id,last.at,last.data.service,'$'+last.data.amount,last.data.method].join('\n');
+ const close=rows.filter(x=>x.kind==='CLOSE').at(-1),summary=close&&CoopReports.turnSummary(rows,close.turnId);
+ $('closurePanel').hidden=!summary;if(summary)$('closureSummary').textContent=summaryText(summary);
+ $('addService').querySelector('button').disabled=!navigator.onLine||!token;
+}
+function summaryText(s){
+ return ['COOPERADORA HISJB · RESUMEN DE TURNO EXPERIMENTAL','SIN VALOR CONTABLE',s.confirmed?'CONFIRMADO EN SERVIDOR':'CIERRE LOCAL · PENDIENTE DE SINCRONIZACIÓN','Turno: '+s.turnId,'Vendedor: '+s.seller,'Inicio: '+new Date(s.opened).toLocaleString('es-AR'),'Cierre: '+new Date(s.closed).toLocaleString('es-AR'),'Bonos: '+s.count+' · Total: $'+s.total,'Por servicio:',...Object.entries(s.byService).map(([k,v])=>k+' · '+v.count+' bonos · $'+v.total),'Por medio de pago:',...Object.entries(s.byMethod).map(([k,v])=>k+' · '+v.count+' bonos · $'+v.total)].join('\n');
 }
 async function run(fn){if(busy||!usable())return;busy=true;try{await fn();await render();$('message').textContent='Guardado local';void sync();}catch(e){$('message').textContent=e.message;}finally{busy=false;}}
 async function logout(){
  if(testRunning&&usable())return;
- const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('rows').replaceChildren();$('login').hidden=false;$('logout').hidden=true;$('status').textContent='Sesión cerrada; cola conservada';
+ const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('reportPrint').hidden=true;$('reportPrint').textContent='';$('closureSummary').textContent='';$('rows').replaceChildren();$('login').hidden=false;$('logout').hidden=true;$('status').textContent='Sesión cerrada; cola conservada';
  if(oldToken&&navigator.onLine){try{await post(oldEndpoint,{accion:'logout',token:oldToken});}catch(_){}}
 }
 $('login').onsubmit=login;$('logout').onclick=logout;$('sync').onclick=sync;
@@ -121,10 +127,24 @@ async function selfTest(){
 }
 $('selftest').onclick=selfTest;
 $('open').onsubmit=e=>{e.preventDefault();run(()=>apply('OPEN',{seller:$('seller').value}));};
-$('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';});};
+$('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';$('method').value='EFECTIVO';$('method').onchange();if($('autoPrint').checked){await render();if(usable())window.print();}$('amount').focus();});};
 $('close').onclick=()=>{if(confirm('Cerrar turno experimental?'))run(()=>apply('CLOSE'));};
 $('method').onchange=()=>{$('holderLabel').hidden=$('method').value!=='TRANSFERENCIA';$('holder').required=!$('holderLabel').hidden;};
 $('print').onclick=()=>{if(usable())window.print();};
+$('printClosure').onclick=()=>{if(!usable())return;$('reportPrint').textContent=$('closureSummary').textContent;$('reportPrint').classList.add('summary-report');$('reportPrint').hidden=false;document.body.classList.add('closure-print');window.print();};
+window.addEventListener('afterprint',()=>{document.body.classList.remove('closure-print');$('reportPrint').hidden=true;$('reportPrint').textContent='';});
+$('autoPrint').checked=localStorage.getItem('coop-v3-test-autoprint')==='true';
+$('autoPrint').onchange=()=>localStorage.setItem('coop-v3-test-autoprint',String($('autoPrint').checked));
+$('addService').onsubmit=e=>{
+ e.preventDefault();run(async()=>{
+  if(!navigator.onLine||!token)throw Error('Agregar servicios requiere sesión online');
+  const name=$('newService').value.trim().toUpperCase();if(!name||name.length>100||/^[=+@-]/.test(name))throw Error('Nombre inválido');
+  const r=await post(endpoint,{accion:'agregarServicio',servicio:name,token});if(!r.ok)throw Error(r.error||r.codigo||'Servicio no agregado');
+  const next=await transport.services();if(!next.ok||!Array.isArray(next.servicios)||!next.servicios.length||next.servicios.some(x=>typeof x!=='string'))throw Error('No se pudo actualizar el catálogo');
+  await transaction('readwrite',async s=>{const state=await request(s.get('main'));s.put({...state,services:[...new Set(next.servicios)]},'main');});
+  $('newService').value='';
+ });
+};
 $('persist').onclick=async()=>{$('message').textContent=await navigator.storage?.persist?.()?'Persistencia concedida':'Persistencia no concedida';};
 $('backup').onclick=()=>run(async()=>{const {state,rows}=await snapshot(),blob=new Blob([JSON.stringify({format:'coop-v3-test-backup-1',state:{...state,endpoint:undefined},rows},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='coop-v3-test-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 window.addEventListener('online',()=>{void render();void sync();});window.addEventListener('offline',()=>void render());

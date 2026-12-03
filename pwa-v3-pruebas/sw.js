@@ -1,11 +1,11 @@
-const CACHE='coop-v3-authorized-test-ui-v3';
-const ASSETS=['./index.html','./core.js','./app.js','./sync.js','./transport-test.js','./style.css','./manifest.webmanifest','./icon.svg'];
+const CACHE='coop-v3-authorized-test-ui-v4';
+const ASSETS=['./index.html','./core.js','./app.js','./sync.js','./transport-test.js','./style.css','./manifest.webmanifest','./icon.svg','./admin.html','./admin.js','./reports.css','./reports.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);
  if(e.request.method!=='GET'||u.origin!==self.location.origin||!u.href.startsWith(self.registration.scope))return;
- const path=e.request.mode==='navigate'?'./index.html':ASSETS.find(p=>new URL(p,self.registration.scope).href===u.href);
+ const path=e.request.mode==='navigate'?(u.pathname.endsWith('/admin.html')?'./admin.html':'./index.html'):ASSETS.find(p=>new URL(p,self.registration.scope).href===u.href);
  if(path)e.respondWith((async()=>{
   const cache=await caches.open(CACHE),key=new URL(path,self.registration.scope);
   // Online: prefer the server version; offline: preserve the installed shell.
