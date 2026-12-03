@@ -1,7 +1,7 @@
 /* Adapter for a separately deployed V3 TEST backend. Never connect fictitious pilot rows. */
 (function(root){
 'use strict';
-function createTransport({url,terminal,getToken,fetchImpl=globalThis.fetch,timeoutMs=25000}){
+function createTransport({url,terminal,getToken,fetchImpl=globalThis.fetch,timeoutMs=60000}){
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||url.includes('AKfycbwGRLT16ItZ83KJ0qJWPFMwF5w6Pw39SSQ02bqhMp3HC5IIMyc-LO9K439ToG31CYjYNQ'))throw Error('URL de pruebas inválida');
  if(!/^[a-f0-9-]{36}$/i.test(terminal))throw Error('Terminal inválida');
  async function call(accion,data={}){

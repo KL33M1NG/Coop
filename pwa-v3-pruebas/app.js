@@ -15,12 +15,12 @@ const snapshot=()=>transaction('readonly',async(s,o)=>({state:await request(s.ge
 function usable(){return active&&Date.now()<expires;}
 function random(){const a=new Uint32Array(1);do{crypto.getRandomValues(a);}while(a[0]>=4294000000);return String(a[0]%1000000).padStart(6,'0');}
 async function post(url,data){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data),credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json();}finally{clearTimeout(timer);}
 }
 function checkUrl(url){return CoopTestTransport.createTransport({url,terminal:'00000000-0000-4000-8000-000000000000',getToken:()=>null});}
 async function marker(url){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
  try{const r=await fetch(url,{credentials:'omit',cache:'no-store',signal:controller.signal});if(!r.ok)throw Error('Backend no disponible');const data=await r.json();if(data.environment!=='coop-v3-test'||data.protocol!==1)throw Error('Backend no identifica el entorno V3 experimental');}finally{clearTimeout(timer);}
 }
 async function login(e){
@@ -39,7 +39,7 @@ async function login(e){
   await transaction('readwrite',async(s)=>{const current=await request(s.get('main'));if(current.lastSeq!==snap.state.lastSeq)throw Error('Estado local cambió');s.put({...current,endpoint:url,services:[...new Set(catalog.servicios)]},'main');});
   endpoint=url;transport=t;expires=Date.now()+TTL;active=true;$('login').hidden=true;$('logout').hidden=false;$('panel').hidden=false;
   await render();await sync();
- }catch(err){token=null;active=false;$('message').textContent=err.message;}
+ }catch(err){token=null;active=false;$('login').hidden=false;$('logout').hidden=true;$('panel').hidden=true;$('message').textContent=err.name==='AbortError'?'La API tardó demasiado. Reintentá sin borrar los datos locales.':err.message;}
  finally{$('password').value='';busy=false;$('loginButton').disabled=false;}
 }
 async function apply(kind,data={}){
