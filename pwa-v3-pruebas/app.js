@@ -74,7 +74,7 @@ async function render(){
  $('turn').textContent=turn?turn.seller+' · '+turn.count+' bonos · $'+turn.total:'Sin turno activo';$('open').hidden=!!turn;$('sale').hidden=!turn;$('close').hidden=!turn;
  if([...$('service').options].map(x=>x.value).join('|')!==state.services.join('|'))$('service').replaceChildren(...state.services.map(x=>new Option(x,x)));
  $('rows').replaceChildren(...rows.slice(-20).reverse().map(x=>{const li=document.createElement('li');li.textContent=x.seq+' · '+x.kind+(x.bono?' · '+x.bono:'')+' · '+(x.ack?'Confirmado':'Pendiente');return li;}));
- const last=sales.at(-1);$('print').hidden=!last;$('ticket').hidden=!last;if(last)$('ticket').textContent=['COOPERADORA HISJB','PRUEBA - SIN VALOR','BONO '+last.bono,'UUID '+last.id,last.at,last.data.service,'$'+last.data.amount,last.data.method].join('\n');
+ const last=sales.at(-1);$('print').hidden=!last;$('ticket').hidden=!last;if(last)CoopTicket.render($('ticket'),last);else $('ticket').replaceChildren();
  const close=rows.filter(x=>x.kind==='CLOSE').at(-1),summary=close&&CoopReports.turnSummary(rows,close.turnId);
  $('closurePanel').hidden=!summary;if(summary)$('closureSummary').textContent=summaryText(summary);
  $('addService').querySelector('button').disabled=!navigator.onLine||!token;
@@ -127,12 +127,12 @@ async function selfTest(){
 }
 $('selftest').onclick=selfTest;
 $('open').onsubmit=e=>{e.preventDefault();run(()=>apply('OPEN',{seller:$('seller').value}));};
-$('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';$('method').value='EFECTIVO';$('method').onchange();if($('autoPrint').checked){await render();if(usable())window.print();}$('amount').focus();});};
+$('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';$('method').value='EFECTIVO';$('method').onchange();if($('autoPrint').checked){await render();if(usable())CoopTicket.print($('ticket'));}$('amount').focus();});};
 $('close').onclick=()=>{if(confirm('Cerrar turno experimental?'))run(()=>apply('CLOSE'));};
 $('method').onchange=()=>{$('holderLabel').hidden=$('method').value!=='TRANSFERENCIA';$('holder').required=!$('holderLabel').hidden;};
-$('print').onclick=()=>{if(usable())window.print();};
+$('print').onclick=()=>{if(usable())CoopTicket.print($('ticket'));};
 $('printClosure').onclick=()=>{if(!usable())return;$('reportPrint').textContent=$('closureSummary').textContent;$('reportPrint').classList.add('summary-report');$('reportPrint').hidden=false;document.body.classList.add('closure-print');window.print();};
-window.addEventListener('afterprint',()=>{document.body.classList.remove('closure-print');$('reportPrint').hidden=true;$('reportPrint').textContent='';});
+window.addEventListener('afterprint',()=>{CoopTicket.clearPrint(document);document.body.classList.remove('closure-print');$('reportPrint').hidden=true;$('reportPrint').textContent='';});
 $('autoPrint').checked=localStorage.getItem('coop-v3-test-autoprint')==='true';
 $('autoPrint').onchange=()=>localStorage.setItem('coop-v3-test-autoprint',String($('autoPrint').checked));
 $('addService').onsubmit=e=>{

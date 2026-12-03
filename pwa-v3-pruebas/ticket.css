@@ -1,0 +1,18 @@
+/* POS-58: formato compartido conceptualmente con V2; no afecta informes A4. */
+#ticket { display:none;width:48mm;box-sizing:border-box;padding:1mm 0;color:#000;background:#fff;font:10pt/1.1 Arial,Helvetica,sans-serif;text-align:center;overflow-wrap:anywhere;white-space:normal }
+#ticket.ticket-measuring { display:block;position:absolute;left:-10000px;top:0;visibility:hidden }
+#ticket .ticket-copy { break-inside:avoid;page-break-inside:avoid }
+#ticket .ticket-name { font-size:10pt;font-weight:800 }
+#ticket .ticket-copy-label { font-size:8pt;font-weight:700;margin-top:.5mm }
+#ticket .ticket-date { font-size:9pt;margin-top:.7mm }
+#ticket .ticket-number { font-size:10pt;font-weight:700;margin-top:.5mm }
+#ticket .ticket-amount { font-size:14pt;font-weight:800;margin:.6mm 0 }
+#ticket .ticket-service { font-size:10pt;font-weight:700 }
+#ticket .ticket-payment,#ticket .ticket-thanks { font-size:8.5pt;font-weight:700;margin-top:.5mm }
+#ticket .ticket-cut { border-top:1px dashed #000;margin:2mm 0 }
+@media print {
+ html,body { min-height:0!important;height:auto!important;margin:0!important;padding:0!important;background:#fff!important;color:#000!important }
+ body.ticket-printing > :not(#ticket){display:none!important}
+ body.ticket-printing #ticket:not([hidden]) { display:block!important;position:static!important;width:48mm!important;height:auto!important;min-height:0!important;margin:0 auto!important;padding:1mm 0!important;font:10pt/1.1 Arial,Helvetica,sans-serif!important;color:#000!important;white-space:normal!important }
+ body:not(.ticket-printing) #ticket { display:none!important }
+}

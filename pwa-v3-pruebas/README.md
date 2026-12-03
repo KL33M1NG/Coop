@@ -17,6 +17,10 @@ La sesión local dura hasta ocho horas en la pestaña que inició sesión online
 - Administración: página independiente `admin.html`, login ADMIN online, historial con número visible y UUID, filtros por día/semana/mes/año/todo, ingresos por día/medio/servicio/vendedor, gráficos simples, cierres e impresión/guardar PDF. Solo consulta registros confirmados del backend; no persiste informes ni credenciales en almacenamiento local.
 - No usar datos reales. La administración online no habilita venta offline ni reutiliza token VENTAS. El navegador permite guardar PDF desde la impresión.
 
+### Impresión térmica POS-58
+
+Rev. 5: original y copia en una única tira, área imprimible de 48 mm, longitud calculada según el contenido y línea de corte. Ambos llevan el mismo número de seis dígitos y monto; se identifica si la venta está confirmada o guardada localmente. La caja de pruebas imprime explícitamente SIN VALOR CONTABLE. Seleccionar una copia en Chrome, tamaño real, márgenes mínimos, sin gráficos de fondo; verificar el formato físico del controlador POS-58. El formato especial se aplica solo al bono y no a los informes.
+
 No es todavía un sistema de enrolamiento criptográfico ni una garantía de seguridad contra manipulación local del navegador. Tampoco implementa restauración de respaldo. Validar CORS, Service Worker, almacenamiento, permisos de despliegue, comportamiento real de Sheets y recuperación ante fallas antes de incorporar otros usuarios. No desplegar a caja V2.
 
 Pruebas sin red:

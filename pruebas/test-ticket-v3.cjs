@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict');
+const {fields,render,print}=require('../pwa-v3-pruebas/ticket.js');
+const row={kind:'SALE',bono:'000012',at:'2026-12-03T09:00:00.000Z',data:{amount:101,service:'Laboratorio',method:'EFECTIVO'}};
+assert.equal(fields(row).number,'BONO N.º 000012');
+assert.equal(fields(row).status,'PRUEBA · GUARDADO LOCAL');
+assert.equal(fields({...row,ack:true}).status,'PRUEBA · CONFIRMADO');
+assert.throws(()=>fields({...row,bono:'123'}));
+function element(){const classes=new Set();return{children:[],hidden:false,textContent:'',className:'',classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)},append(x){this.children.push(x)},replaceChildren(){this.children=[]}};}
+let style=null,calls=0;
+const doc={createElement:element,body:element(),head:{append:s=>{style=s;s.remove=()=>{style=null;};}},getElementById:()=>style,defaultView:{print(){calls++;assert.ok(doc.body.classList.contains('ticket-printing'));assert.match(style.textContent,/size: 58mm \d+mm/);}}};
+const ticket=element();ticket.ownerDocument=doc;ticket.getBoundingClientRect=()=>({height:250});
+render(ticket,row);
+assert.equal(ticket.children.length,3);
+assert.equal(ticket.children[0].className,'ticket-copy');assert.equal(ticket.children[1].className,'ticket-cut');
+assert.equal(ticket.children[2].className,'ticket-copy');
+const values=n=>n.children.map(x=>x.textContent);
+assert.equal(values(ticket.children[0])[1],'ORIGINAL · PRUEBA · GUARDADO LOCAL');
+assert.equal(values(ticket.children[2])[1],'COPIA · PRUEBA · GUARDADO LOCAL');
+assert.deepEqual(values(ticket.children[0]).filter((_,i)=>i!==1),values(ticket.children[2]).filter((_,i)=>i!==1));
+print(ticket);assert.equal(calls,1);assert.equal(style,null);assert.equal(doc.body.classList.contains('ticket-printing'),false);
+console.log('OK: dos copias del mismo bono, numeración con ceros, estado offline, una impresión y limpieza del formato térmico.');
