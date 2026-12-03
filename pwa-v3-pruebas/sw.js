@@ -1,6 +1,6 @@
-const CACHE='coop-v3-authorized-test-ui-v1';
+const CACHE='coop-v3-authorized-test-ui-v2';
 const ASSETS=['./index.html','./core.js','./app.js','./sync.js','./transport-test.js','./style.css','./manifest.webmanifest','./icon.svg'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
  const u=new URL(e.request.url);

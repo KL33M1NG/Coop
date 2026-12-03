@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const DB='coop-v3-authorized-test-only';
 const TTL=8*60*60*1000;
 let db, token=null, expires=0, transport, endpoint, busy=false, active=false;
+let testPaused=false,testRunning=false,lostSeq=null;
 const request=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
 const complete=tx=>new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transacción cancelada'));tx.onerror=()=>reject(tx.error);});
 async function transaction(mode,fn){
@@ -53,10 +54,16 @@ async function ack(id,seq,receipt){
  await transaction('readwrite',async(s,o)=>{const row=await request(o.get(seq)),state=await request(s.get('main'));if(row?.id!==id)throw Error('UUID incorrecto');const next=CoopV3Core.confirm(state,row,receipt);o.put({...row,ack:new Date().toISOString()});s.put(next,'main');});
 }
 const sync=CoopSync.singleFlight(async()=>{
- if(!usable()||!navigator.onLine||!token||!transport)return;
- try{const r=await CoopSync.drain({pending:async()=>usable()?(await snapshot()).rows.filter(x=>!x.ack):[],send:async(row)=>usable()?transport.send(row):{ok:false,codigo:'SIN_SESION'},ack,onStatus:status=>{$('syncInfo').textContent=status;}});
+ if(!usable()||!navigator.onLine||!token||!transport||testPaused)return;
+ try{const r=await CoopSync.drain({pending:async()=>usable()&&!testPaused?(await snapshot()).rows.filter(x=>!x.ack):[],send:async(row)=>{
+   if(!usable()||testPaused)return {ok:false,codigo:'SIN_SESION'};
+   const receipt=await transport.send(row);
+   if(receipt?.ok&&row.seq===lostSeq){lostSeq=null;throw Error('Respuesta perdida simulada después de guardar');}
+   return receipt;
+ },ack,onStatus:status=>{$('syncInfo').textContent=status;}});
  if(r.code==='SIN_SESION'){token=null;$('syncInfo').textContent='Sesión remota vencida. Cerrá sesión e ingresá online; la cola se conserva.';}
  else if(!r.ok)$('syncInfo').textContent='Pendientes conservados: '+r.code;
+ return r;
  }catch(e){$('syncInfo').textContent='Sincronización detenida: '+e.message;}finally{await render();}
 });
 async function render(){
@@ -71,10 +78,48 @@ async function render(){
 }
 async function run(fn){if(busy||!usable())return;busy=true;try{await fn();await render();$('message').textContent='Guardado local';void sync();}catch(e){$('message').textContent=e.message;}finally{busy=false;}}
 async function logout(){
+ if(testRunning&&usable())return;
  const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('rows').replaceChildren();$('login').hidden=false;$('logout').hidden=true;$('status').textContent='Sesión cerrada; cola conservada';
  if(oldToken&&navigator.onLine){try{await post(oldEndpoint,{accion:'logout',token:oldToken});}catch(_){}}
 }
 $('login').onsubmit=login;$('logout').onclick=logout;$('sync').onclick=sync;
+async function selfTest(){
+ if(busy||!usable()||!token||!navigator.onLine)return;
+ if(!confirm('Crear dos bonos ficticios ($101 y $202) en la planilla experimental y cerrar el turno de prueba?'))return;
+ busy=true;testRunning=true;$('selftest').disabled=true;$('logout').disabled=true;
+ const lines=[],log=t=>{lines.push(t);$('testResult').textContent=lines.join('\n');};
+ try{
+  await sync();
+  const before=await snapshot();
+  if(before.state.turn||before.rows.some(x=>!x.ack))throw Error('Debe haber un turno cerrado y ninguna operación pendiente');
+  const service=before.state.services[0];if(!service)throw Error('Catálogo vacío');
+  testPaused=true;log('1. Transporte en pausa; guardando cuatro operaciones localmente.');
+  const open=await apply('OPEN',{seller:'LUIS'});
+  const a=await apply('SALE',{amount:101,method:'EFECTIVO',service});
+  const b=await apply('SALE',{amount:202,method:'TRANSFERENCIA',service,holder:'PRUEBA V3 - SIN VALOR'});
+  const close=await apply('CLOSE');
+  const queued=await snapshot(),newRows=queued.rows.filter(x=>x.seq>before.state.lastSeq);
+  if(newRows.length!==4||newRows.some(x=>x.ack)||queued.state.turn||a.id===b.id||a.bono===b.bono||!/^\d{6}$/.test(a.bono)||!/^\d{6}$/.test(b.bono))throw Error('Cola local no válida');
+  log('2. Cola persistente: 4 operaciones, 2 bonos distintos. UUID '+a.id+' / '+b.id);
+  await render();
+  lostSeq=a.seq;testPaused=false;
+  const first=await sync();if(first?.code!=='NETWORK'||lostSeq!==null)throw Error('No se pudo simular pérdida de respuesta');
+  log('3. El backend respondió a la primera venta; se simuló la pérdida de su respuesta.');
+  const second=await sync();if(!second?.ok)throw Error('Reintento no confirmado: '+(second?.code||'sin respuesta'));
+  const after=await snapshot(),confirmed=after.rows.filter(x=>x.seq>before.state.lastSeq);
+  if(confirmed.length!==4||confirmed.some(x=>!x.ack)||after.state.confirmedSeq!==close.seq||after.state.turn)throw Error('Confirmación local incompleta');
+  // Verify remote replay using the same immutable operation and UUID.
+  const retry=await transport.send(a);
+  if(!retry?.ok||retry.id!==a.id||retry.seq!==a.seq)throw Error('Reintento del UUID no confirmado');
+  const remote=await post(endpoint,{accion:'terminalV3Status',token,terminal:after.state.terminal});
+  CoopV3Core.verifyState(after.state,remote);
+  log('4. Cuatro operaciones confirmadas, turno cerrado, reenvío UUID confirmado.');
+  log('RESULTADO: OK · verificar dos filas y total $303 en Sheets.');
+  log('Turno: '+open.turnId+' · Bonos: '+a.bono+' / '+b.bono+' · Secuencia: '+open.seq+'–'+close.seq);
+ }catch(e){log('DETENIDO: '+e.message+'. No borrar los registros; conservar cola y revisar.');}
+ finally{testPaused=false;lostSeq=null;testRunning=false;busy=false;$('selftest').disabled=false;$('logout').disabled=false;await render();}
+}
+$('selftest').onclick=selfTest;
 $('open').onsubmit=e=>{e.preventDefault();run(()=>apply('OPEN',{seller:$('seller').value}));};
 $('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';});};
 $('close').onclick=()=>{if(confirm('Cerrar turno experimental?'))run(()=>apply('CLOSE'));};
