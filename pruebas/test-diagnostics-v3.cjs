@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+const d=require('../pwa-v3-pruebas/diagnostics.js');
+const rows=[['V-legacy','02/12/2026','12:00','T1','LUIS',500,'EFECTIVO','','Laboratorio'],['V-new','03/12/2026','09:00','T2','LUIS',303,'TRANSFERENCIA','FICTICIO','Laboratorio','000012',2,'digest','terminal']];
+const h={ok:true,ventas:rows,cantidad:2,total:803};
+const s={ok:true,cantidad:2,total:803,porDia:{a:{cantidad:1,monto:500},b:{cantidad:1,monto:303}},porMedio:{EFECTIVO:{cantidad:1,monto:500},TRANSFERENCIA:{cantidad:1,monto:303}},porServicio:{Laboratorio:{cantidad:2,monto:803}},porVendedor:{LUIS:{cantidad:2,monto:803}}};
+const c={ok:true,cierres:[['T1','LUIS','','','','','CERRADO',1,500],['T2','LUIS','','','','','CERRADO',1,303]]};
+assert.deepEqual(d.reports(h,s,c),{ok:true,issues:[],count:2,total:803,v3:1,closures:2});
+assert.equal(d.reports(h,{...s,total:804},c).ok,false);
+assert.match(d.reports({...h,ventas:[rows[0],rows[0]]},s,c).issues[0],/duplicado/);
+assert.ok(d.reports(h,s,{...c,cierres:[['T2','LUIS','','','','','CERRADO',1,999]]}).issues.some(x=>x.includes('Cierre no coincide')));
+const badNumber=[...rows[1]];badNumber[9]=12;assert.ok(d.reports({...h,ventas:[rows[0],badNumber]},s,c).issues.some(x=>x.includes('seis dígitos')));
+const checked={state:{terminal:'terminal',lastSeq:4,confirmedSeq:1},turnAfter:[null,'t','t','t',null]};
+const remote={ok:true,environment:'coop-v3-test',authorized:true,terminal:'terminal',lastSeq:2,turnId:'t'};
+assert.equal(d.terminal(checked,remote).replay,1);
+assert.throws(()=>d.terminal(checked,{...remote,lastSeq:5}),/Secuencia/);
+assert.throws(()=>d.terminal(checked,{...remote,turnId:null}),/Turno/);
+console.log('OK: diagnóstico de informes, duplicados, numeración, cierres y secuencia remota.');

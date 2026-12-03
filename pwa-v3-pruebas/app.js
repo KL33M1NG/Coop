@@ -179,6 +179,20 @@ async function selfTest(){
  finally{testPaused=false;lostSeq=null;testRunning=false;busy=false;$('selftest').disabled=false;$('logout').disabled=false;await render();}
 }
 $('selftest').onclick=selfTest;
+$('checkTerminal').onclick=async()=>{
+ if(busy||!usable())return;busy=true;$('checkTerminal').disabled=true;
+ const output=$('checkTerminalResult');
+ try{
+  const snap=await snapshot(),checked=CoopBackup.inspect(snap.state,snap.rows);
+  const local='Cola local válida: '+checked.state.lastSeq+' operaciones; confirmadas '+checked.state.confirmedSeq+'.';
+  if(!token||!navigator.onLine){output.textContent=local+'\nSin sesión remota: falta comprobar el servidor.';return;}
+  const remote=await post(endpoint,{accion:'terminalV3Status',token,terminal:snap.state.terminal});
+  if(!usable())return;
+  const d=CoopDiagnostics.terminal(checked,remote);
+  output.textContent=[local,'Servidor: '+d.remote+' operaciones; pendientes locales: '+d.pending+'.',d.replay?'Reintentos idempotentes por confirmar: '+d.replay+'.':'Sin confirmaciones perdidas conocidas.',d.pending?'Cola conservada. Falta finalizar sincronización.':'RESULTADO: OK · caja y servidor reconciliados.'].join('\n');
+ }catch(err){output.textContent='REVISAR: '+err.message+'. No borrar la cola.';}
+ finally{busy=false;$('checkTerminal').disabled=false;}
+};
 $('open').onsubmit=e=>{e.preventDefault();run(()=>apply('OPEN',{seller:$('seller').value}));};
 $('sale').onsubmit=e=>{e.preventDefault();run(async()=>{await apply('SALE',{amount:Number($('amount').value),method:$('method').value,service:$('service').value,holder:$('holder').value});$('amount').value='';$('holder').value='';$('method').value='EFECTIVO';$('method').onchange();if($('autoPrint').checked){await render();if(usable())CoopTicket.print($('ticket'));}$('amount').focus();});};
 $('close').onclick=()=>{if(confirm('Cerrar turno experimental?'))run(()=>apply('CLOSE'));};
