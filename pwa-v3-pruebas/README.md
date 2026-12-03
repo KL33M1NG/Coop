@@ -15,6 +15,14 @@ La sesión local dura hasta ocho horas desde una validación online. Rev. 6 perm
 
 Prueba Rev. 6: ingresar online en VENTAS, habilitar una frase local de prueba diferente, comprobar su fecha de vencimiento, cerrar la pestaña, desconectar Internet y reabrir en el mismo perfil/origen. Ingresar con frase local, registrar un bono ficticio y comprobar el pendiente; reconectar, validar online con VENTAS y verificar su UUID en Sheets. No borrar datos ni importar la autorización desde una copia de seguridad.
 
+### Recuperación de respaldo · Rev. 7
+
+Exportar respaldo local desde una sesión VENTAS. El formato 2 contiene solamente operaciones, identidad de terminal, secuencias y turno reconstruido, con comprobación SHA-256 de integridad (no es firma digital). También admite el formato 1 anterior. No contiene claves, tokens, autorización local ni URL de la API. El archivo incluye información de ventas; custodiarlo en una ubicación privada.
+
+Recuperar desde la pantalla de acceso, con conexión al backend experimental, clave VENTAS y el archivo JSON. La aplicación valida todas las operaciones, el catálogo y la terminal registrada. Un equipo vacío puede recuperar el UUID de la terminal original; los datos existentes nunca se eliminan ni sobrescriben y se exige que coincida todo el prefijo de operaciones. Se rechazan respaldos anteriores, conflictos, secuencias faltantes, terminales no autorizadas o divergencias con el turno remoto. Solo después de confirmar se añaden operaciones ausentes en una transacción IndexedDB. No se importan confirmaciones del archivo: las operaciones recuperadas deben reenviarse con sus UUID originales para confirmar su recepción idempotente. Hay que iniciar sesión online después de recuperar y volver a habilitar el acceso local. No se reclona ni reinicia una terminal activa. No recuperar simultáneamente en dos equipos.
+
+Prueba segura sin borrar la cola: exportar un respaldo y recuperarlo sobre la misma cola local (resultado sin cambios); probar un archivo alterado y verificar rechazo; probar recuperación completa únicamente en una terminal experimental separada y previamente autorizada, con respaldo y reconciliación. La recuperación de operaciones que no estén en ningún respaldo queda fuera del alcance.
+
 ## Funciones originales incorporadas
 
 - Caja: catálogo en caché local, alta de servicios con conexión, impresión de cada bono opcional, reimpresión, cierre local con desglose por servicio y medio de pago, impresión/guardar PDF del resumen, indicando si está pendiente o confirmado.

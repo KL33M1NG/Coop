@@ -19,6 +19,7 @@ function refreshAccessUI(){
  if(!identity)return;
  const allowed=usable(),state=CoopOfflineAccess.status(lease,identity);
  $('login').hidden=allowed&&!!token;$('localLogin').hidden=allowed||state!=='READY';$('logout').hidden=!allowed;
+ $('restoreArea').hidden=allowed;
  $('localInfo').textContent=accessText[state]+(state==='READY'?' hasta '+new Date(lease.expiresAt).toLocaleString('es-AR'):'');
  $('enrollOffline').hidden=!allowed||!token||!navigator.onLine;$('revokeOffline').hidden=!allowed||!token||!lease;
  $('leaseInfo').textContent=state==='READY'?'Vence: '+new Date(lease.expiresAt).toLocaleString('es-AR')+'. La sesión remota no se guarda.':accessText[state];
@@ -184,7 +185,42 @@ $('addService').onsubmit=e=>{
  });
 };
 $('persist').onclick=async()=>{$('message').textContent=await navigator.storage?.persist?.()?'Persistencia concedida':'Persistencia no concedida';};
-$('backup').onclick=()=>run(async()=>{const {state,rows}=await snapshot(),blob=new Blob([JSON.stringify({format:'coop-v3-test-backup-1',state:{...state,endpoint:undefined},rows},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='coop-v3-test-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+$('backup').onclick=async()=>{
+ if(busy||!usable())return;busy=true;
+ try{const backup=await CoopBackup.create(await snapshot()),blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='coop-v3-test-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('message').textContent='Respaldo exportado. Contiene ventas; guardalo en una ubicación privada.';}catch(e){$('message').textContent=e.message;}finally{busy=false;}
+};
+$('restoreForm').onsubmit=async e=>{
+ e.preventDefault();if(!db||busy||usable())return;busy=true;$('restoreButton').disabled=true;let temporaryToken=null,url=null;
+ const info=t=>$('restoreInfo').textContent=t;
+ try{
+  if(!navigator.onLine)throw Error('La recuperación requiere conexión');
+  const file=$('restoreFile').files[0];if(!file||file.size>CoopBackup.MAX_BYTES)throw Error('Respaldo ausente o demasiado grande');
+  const backup=await CoopBackup.parse(await file.text()),before=await snapshot();
+  url=$('restoreEndpoint').value.trim();checkUrl(url);
+  if(before.state.endpoint&&before.state.endpoint!==url)throw Error('No cambiar el backend de esta terminal');
+  info('Validando '+backup.rows.length+' operaciones y terminal '+backup.state.terminal+'…');
+  await marker(url);
+  const r=await post(url,{accion:'login',clave:$('restorePassword').value});
+  if(!r.ok||r.rol!=='VENTAS'||!r.token)throw Error('Se requiere sesión VENTAS experimental');temporaryToken=r.token;
+  const remote=await post(url,{accion:'terminalV3Status',token:temporaryToken,terminal:backup.state.terminal});
+  const t=CoopTestTransport.createTransport({url,terminal:backup.state.terminal,getToken:()=>temporaryToken}),catalog=await t.services();
+  if(!catalog.ok)throw Error('Catálogo no disponible');
+  const plan=CoopBackup.plan(before,backup,remote,url,catalog.servicios);
+  if(!plan.additions.length&&!plan.adopted){info('El respaldo coincide con la cola actual. No se modificó ningún registro.');return;}
+  if(!confirm('Recuperar '+plan.additions.length+' operaciones conservando las '+plan.previousCount+' existentes? Las recuperadas se verificarán al sincronizar. No se importará acceso offline.')){info('Cancelado; sin cambios.');return;}
+  await transaction('readwrite',async(s,o)=>{
+   const current=await request(s.get('main'));
+   if(current.terminal!==before.state.terminal||current.lastSeq!==before.state.lastSeq||current.confirmedSeq!==before.state.confirmedSeq)throw Error('La cola cambió; reintentá');
+   // No clear(), put() or overwrite of existing operations. IDB aborts on a duplicate key.
+   for(const row of plan.additions)o.add(row);
+   s.put(plan.state,'main');s.delete('offlineAccess');
+  });
+  identity={terminal:plan.state.terminal,endpoint:url};lease=null;endpoint=url;
+  $('terminal').textContent=identity.terminal;$('endpoint').value=url;$('endpoint').readOnly=true;$('restoreEndpoint').value=url;$('restoreEndpoint').readOnly=true;$('restoreFile').value='';
+  info('Recuperación local completada: '+plan.additions.length+' operaciones incorporadas sin modificar las existentes. Ingresá online para comprobar y sincronizar la cola.');
+ }catch(err){info('Recuperación detenida: '+err.message+'. No borres datos.');}
+ finally{$('restorePassword').value='';if(temporaryToken)try{await post(url,{accion:'logout',token:temporaryToken});}catch(_){}busy=false;$('restoreButton').disabled=false;refreshAccessUI();}
+};
 window.addEventListener('online',()=>{refreshAccessUI();void render();void sync();});window.addEventListener('offline',()=>{refreshAccessUI();void render();});
 setInterval(async()=>{if(active&&!usable()){await logout();return;}if(usable()){const now=Date.now();clockHigh=Math.max(clockHigh,now);if(!busy&&CoopOfflineAccess.status(lease,identity,now)==='READY'){try{await storeLease(CoopOfflineAccess.touch(lease,identity,now));}catch(_){if(localMode){await logout();return;}}}void sync();}},30000);
 async function init(){
@@ -194,7 +230,7 @@ async function init(){
   if(!lock)throw Error('Otra pestaña tiene abierta esta terminal');
   const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{r.result.createObjectStore('state');r.result.createObjectStore('ops',{keyPath:'seq'});};db=await request(r);
   await transaction('readwrite',async(s)=>{if(!await request(s.get('main')))s.put({terminal:crypto.randomUUID(),lastSeq:0,confirmedSeq:0,turn:null,services:[]},'main');});
-  const {state}=await snapshot();identity={terminal:state.terminal,endpoint:state.endpoint||''};lease=await transaction('readonly',s=>request(s.get('offlineAccess')));$('terminal').textContent=state.terminal;$('endpoint').value=state.endpoint||'';$('endpoint').readOnly=!!state.endpoint;$('loginButton').disabled=false;refreshAccessUI();
+  const {state}=await snapshot();identity={terminal:state.terminal,endpoint:state.endpoint||''};lease=await transaction('readonly',s=>request(s.get('offlineAccess')));$('terminal').textContent=state.terminal;$('endpoint').value=state.endpoint||'';$('endpoint').readOnly=!!state.endpoint;$('restoreEndpoint').value=state.endpoint||'';$('restoreEndpoint').readOnly=!!state.endpoint;$('restoreButton').disabled=false;$('loginButton').disabled=false;refreshAccessUI();
   $('status').textContent='Requiere validación online de terminal experimental';
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>{$('message').textContent='No se pudo preparar la interfaz offline: '+e.message;});
   await new Promise(()=>{});
