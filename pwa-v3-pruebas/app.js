@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 const DB='coop-v3-authorized-test-only';
 const TTL=8*60*60*1000;
 let db, token=null, expires=0, transport, endpoint, busy=false, active=false;
+let lease=null,identity=null,localMode=false,clockHigh=0;
 let testPaused=false,testRunning=false,lostSeq=null;
 const request=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
 const complete=tx=>new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Transacción cancelada'));tx.onerror=()=>reject(tx.error);});
@@ -12,7 +13,23 @@ async function transaction(mode,fn){
  catch(e){try{tx.abort();}catch(_){}await done.catch(()=>{});throw e;}
 }
 const snapshot=()=>transaction('readonly',async(s,o)=>({state:await request(s.get('main')),rows:await request(o.getAll())}));
-function usable(){return active&&Date.now()<expires;}
+function usable(){const now=Date.now();return active&&now<expires&&now>=clockHigh-60000&&(!localMode||CoopOfflineAccess.status(lease,identity,now)==='READY');}
+const accessText={READY:'Acceso local válido',NOT_ENROLLED:'Acceso local no habilitado',CLOCK_CHANGED:'El reloj cambió; requiere validación online',EXPIRED:'Autorización local vencida; ingresá online',LOCKED:'Acceso local bloqueado; ingresá online',WRONG:'Frase local incorrecta'};
+function refreshAccessUI(){
+ if(!identity)return;
+ const allowed=usable(),state=CoopOfflineAccess.status(lease,identity);
+ $('login').hidden=allowed&&!!token;$('localLogin').hidden=allowed||state!=='READY';$('logout').hidden=!allowed;
+ $('localInfo').textContent=accessText[state]+(state==='READY'?' hasta '+new Date(lease.expiresAt).toLocaleString('es-AR'):'');
+ $('enrollOffline').hidden=!allowed||!token||!navigator.onLine;$('revokeOffline').hidden=!allowed||!token||!lease;
+ $('leaseInfo').textContent=state==='READY'?'Vence: '+new Date(lease.expiresAt).toLocaleString('es-AR')+'. La sesión remota no se guarda.':accessText[state];
+}
+async function storeLease(record){
+ await transaction('readwrite',async s=>{if(record)s.put(record,'offlineAccess');else s.delete('offlineAccess');});
+ lease=record;
+}
+function showPanel(){
+ active=true;$('panel').hidden=false;$('status').textContent=token?'Sesión validada online':'Acceso local · ventas en cola';refreshAccessUI();
+}
 function random(){const a=new Uint32Array(1);do{crypto.getRandomValues(a);}while(a[0]>=4294000000);return String(a[0]%1000000).padStart(6,'0');}
 async function post(url,data){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60000);
@@ -25,6 +42,7 @@ async function marker(url){
 }
 async function login(e){
  e.preventDefault();if(busy)return;busy=true;$('loginButton').disabled=true;
+ const preserve=usable()&&!token;let invalidTerminal=false;
  try{
   const url=$('endpoint').value.trim();checkUrl(url);const snap=await snapshot();
   if(snap.state.endpoint&&snap.state.endpoint!==url)throw Error('Esta terminal está vinculada a otra implementación. No reiniciar registros.');
@@ -32,20 +50,24 @@ async function login(e){
   const result=await post(url,{accion:'login',clave:$('password').value});
   if(!result.ok||result.rol!=='VENTAS'||!result.token)throw Error('Acceso VENTAS no válido');
   const remote=await post(url,{accion:'terminalV3Status',token:result.token,terminal:snap.state.terminal});
-  CoopV3Core.verifyState(snap.state,remote);
+  try{CoopV3Core.verifyState(snap.state,remote);}catch(err){if(remote?.codigo==='TERMINAL_NO_AUTORIZADA'||remote?.ok===true)invalidTerminal=true;throw err;}
   const t=CoopTestTransport.createTransport({url,terminal:snap.state.terminal,getToken:()=>token});
   token=result.token;const catalog=await t.services();
   if(!catalog.ok||!Array.isArray(catalog.servicios)||!catalog.servicios.length||catalog.servicios.some(x=>typeof x!=='string'))throw Error('Catálogo experimental no válido');
-  await transaction('readwrite',async(s)=>{const current=await request(s.get('main'));if(current.lastSeq!==snap.state.lastSeq)throw Error('Estado local cambió');s.put({...current,endpoint:url,services:[...new Set(catalog.servicios)]},'main');});
-  endpoint=url;transport=t;expires=Date.now()+TTL;active=true;$('login').hidden=true;$('logout').hidden=false;$('panel').hidden=false;
+  const now=Date.now(),nextIdentity={terminal:snap.state.terminal,endpoint:url};
+  const nextLease=CoopOfflineAccess.renewed(lease,nextIdentity,now);
+  await transaction('readwrite',async(s)=>{const current=await request(s.get('main'));if(current.lastSeq!==snap.state.lastSeq)throw Error('Estado local cambió');s.put({...current,endpoint:url,services:[...new Set(catalog.servicios)]},'main');if(nextLease)s.put(nextLease,'offlineAccess');});
+  endpoint=url;identity=nextIdentity;lease=nextLease;transport=t;expires=now+TTL;clockHigh=now;localMode=false;showPanel();
   await render();await sync();
- }catch(err){token=null;active=false;$('login').hidden=false;$('logout').hidden=true;$('panel').hidden=true;$('message').textContent=err.name==='AbortError'?'La API tardó demasiado. Reintentá sin borrar los datos locales.':err.message;}
+ }catch(err){token=null;transport=null;if(invalidTerminal){await storeLease(null);active=false;}else if(!preserve)active=false;if(!active){$('panel').hidden=true;$('ticket').hidden=true;$('ticket').replaceChildren();$('rows').replaceChildren();}refreshAccessUI();$('message').textContent=err.name==='AbortError'?'La API tardó demasiado. Reintentá sin borrar los datos locales.':err.message;}
  finally{$('password').value='';busy=false;$('loginButton').disabled=false;}
 }
 async function apply(kind,data={}){
  if(!usable())throw Error('Sesión local vencida; ingresá online');
  return transaction('readwrite',async(s,o)=>{
   if(!usable())throw Error('Acceso vencido');const state=await request(s.get('main')),rows=await request(o.getAll());
+  const now=Date.now();clockHigh=Math.max(clockHigh,now);
+  if(localMode||CoopOfflineAccess.status(lease,identity,now)==='READY'){lease=CoopOfflineAccess.touch(await request(s.get('offlineAccess')),identity,now);s.put(lease,'offlineAccess');}
   const next=CoopV3Core.build({state,kind,data,rows,uuid:()=>crypto.randomUUID(),now:()=>new Date().toISOString(),random});
   o.add(next.op);s.put(next.state,'main');return next.op;
  });
@@ -61,7 +83,8 @@ const sync=CoopSync.singleFlight(async()=>{
    if(receipt?.ok&&row.seq===lostSeq){lostSeq=null;throw Error('Respuesta perdida simulada después de guardar');}
    return receipt;
  },ack,onStatus:status=>{$('syncInfo').textContent=status;}});
- if(r.code==='SIN_SESION'){token=null;$('syncInfo').textContent='Sesión remota vencida. Cerrá sesión e ingresá online; la cola se conserva.';}
+ if(r.code==='SIN_SESION'){token=null;$('syncInfo').textContent='Sesión remota vencida. Ingresá online nuevamente; la cola se conserva.';}
+ else if(r.code==='TERMINAL_NO_AUTORIZADA'||r.code==='ENTORNO_NO_AUTORIZADO'){await storeLease(null);active=false;await logout();$('message').textContent='Terminal desautorizada. Cola conservada; requiere revisión.';}
  else if(!r.ok)$('syncInfo').textContent='Pendientes conservados: '+r.code;
  return r;
  }catch(e){$('syncInfo').textContent='Sincronización detenida: '+e.message;}finally{await render();}
@@ -69,7 +92,8 @@ const sync=CoopSync.singleFlight(async()=>{
 async function render(){
  if(!usable())return;const {state,rows}=await snapshot();if(!usable())return;
  const turn=state.turn,sales=rows.filter(x=>x.kind==='SALE');
- $('status').textContent=navigator.onLine?'Conexión disponible':'Sin conexión · guardado local';
+ $('status').textContent=token?(navigator.onLine?'Conexión disponible':'Sin conexión · guardado local'):'Acceso local · reingresá online para sincronizar';
+ refreshAccessUI();
  $('pending').textContent=sales.filter(x=>!x.ack).length;$('ops').textContent=rows.filter(x=>!x.ack).length;$('confirmed').textContent=sales.filter(x=>x.ack).length;
  $('turn').textContent=turn?turn.seller+' · '+turn.count+' bonos · $'+turn.total:'Sin turno activo';$('open').hidden=!!turn;$('sale').hidden=!turn;$('close').hidden=!turn;
  if([...$('service').options].map(x=>x.value).join('|')!==state.services.join('|'))$('service').replaceChildren(...state.services.map(x=>new Option(x,x)));
@@ -85,10 +109,24 @@ function summaryText(s){
 async function run(fn){if(busy||!usable())return;busy=true;try{await fn();await render();$('message').textContent='Guardado local';void sync();}catch(e){$('message').textContent=e.message;}finally{busy=false;}}
 async function logout(){
  if(testRunning&&usable())return;
- const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('reportPrint').hidden=true;$('reportPrint').textContent='';$('closureSummary').textContent='';$('rows').replaceChildren();$('login').hidden=false;$('logout').hidden=true;$('status').textContent='Sesión cerrada; cola conservada';
+ const oldToken=token,oldEndpoint=endpoint;active=false;token=null;transport=null;expires=0;localMode=false;$('panel').hidden=true;$('ticket').hidden=true;$('ticket').textContent='';$('reportPrint').hidden=true;$('reportPrint').textContent='';$('closureSummary').textContent='';$('rows').replaceChildren();$('status').textContent='Sesión cerrada; cola conservada';refreshAccessUI();
  if(oldToken&&navigator.onLine){try{await post(oldEndpoint,{accion:'logout',token:oldToken});}catch(_){}}
 }
 $('login').onsubmit=login;$('logout').onclick=logout;$('sync').onclick=sync;
+$('localLogin').onsubmit=async e=>{
+ e.preventDefault();if(busy||usable()||!identity)return;busy=true;const button=e.currentTarget.querySelector('button');button.disabled=true;
+ try{const now=Date.now(),result=await CoopOfflineAccess.verify(lease,identity,$('localPassword').value,now);if(result.record)await storeLease(result.record);if(!result.ok)throw Error(accessText[result.code]||'Acceso local no válido');expires=lease.expiresAt;clockHigh=now;localMode=true;endpoint=identity.endpoint;token=null;transport=null;showPanel();await render();$('syncInfo').textContent='Cola conservada. Reingresá online cuando vuelva la conexión.';}
+ catch(err){$('message').textContent=err.message;}finally{$('localPassword').value='';button.disabled=false;busy=false;refreshAccessUI();}
+};
+$('enrollOffline').onsubmit=async e=>{
+ e.preventDefault();if(busy||!usable()||!token||!navigator.onLine)return;busy=true;const button=e.currentTarget.querySelector('button');button.disabled=true;
+ try{const password=$('enrollPassword').value;if(password!==$('enrollConfirm').value)throw Error('Las frases no coinciden');
+  const confirmedToken=token,snap=await snapshot();const remote=await post(endpoint,{accion:'terminalV3Status',token:confirmedToken,terminal:snap.state.terminal});CoopV3Core.verifyState(snap.state,remote);
+  if(token!==confirmedToken||!usable())throw Error('Sesión remota cambió');const now=Date.now(),record=await CoopOfflineAccess.create(password,identity,now);
+  if(token!==confirmedToken||!usable())throw Error('Sesión remota cambió');await storeLease(record);expires=record.expiresAt;clockHigh=now;$('message').textContent='Acceso local habilitado durante ocho horas.';
+ }catch(err){$('message').textContent=err.message;}finally{$('enrollPassword').value='';$('enrollConfirm').value='';button.disabled=false;busy=false;refreshAccessUI();}
+};
+$('revokeOffline').onclick=async()=>{if(busy||!token||!usable()||!confirm('Deshabilitar el acceso local de emergencia? Las ventas se conservan.'))return;busy=true;try{await storeLease(null);$('message').textContent='Acceso local deshabilitado.';}finally{busy=false;refreshAccessUI();}};
 async function selfTest(){
  if(busy||!usable()||!token||!navigator.onLine)return;
  if(!confirm('Crear dos bonos ficticios ($101 y $202) en la planilla experimental y cerrar el turno de prueba?'))return;
@@ -147,8 +185,8 @@ $('addService').onsubmit=e=>{
 };
 $('persist').onclick=async()=>{$('message').textContent=await navigator.storage?.persist?.()?'Persistencia concedida':'Persistencia no concedida';};
 $('backup').onclick=()=>run(async()=>{const {state,rows}=await snapshot(),blob=new Blob([JSON.stringify({format:'coop-v3-test-backup-1',state:{...state,endpoint:undefined},rows},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='coop-v3-test-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
-window.addEventListener('online',()=>{void render();void sync();});window.addEventListener('offline',()=>void render());
-setInterval(()=>{if(active&&!usable())void logout();else if(usable())void sync();},30000);
+window.addEventListener('online',()=>{refreshAccessUI();void render();void sync();});window.addEventListener('offline',()=>{refreshAccessUI();void render();});
+setInterval(async()=>{if(active&&!usable()){await logout();return;}if(usable()){const now=Date.now();clockHigh=Math.max(clockHigh,now);if(!busy&&CoopOfflineAccess.status(lease,identity,now)==='READY'){try{await storeLease(CoopOfflineAccess.touch(lease,identity,now));}catch(_){if(localMode){await logout();return;}}}void sync();}},30000);
 async function init(){
  if(!navigator.locks)throw Error('Este navegador no admite bloqueo de terminal. Usá Chrome o Edge actualizado.');
  // Hold an exclusive lock for the lifetime of this document; no second tab can mutate queue.
@@ -156,7 +194,7 @@ async function init(){
   if(!lock)throw Error('Otra pestaña tiene abierta esta terminal');
   const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>{r.result.createObjectStore('state');r.result.createObjectStore('ops',{keyPath:'seq'});};db=await request(r);
   await transaction('readwrite',async(s)=>{if(!await request(s.get('main')))s.put({terminal:crypto.randomUUID(),lastSeq:0,confirmedSeq:0,turn:null,services:[]},'main');});
-  const {state}=await snapshot();$('terminal').textContent=state.terminal;$('endpoint').value=state.endpoint||'';$('endpoint').readOnly=!!state.endpoint;$('loginButton').disabled=false;
+  const {state}=await snapshot();identity={terminal:state.terminal,endpoint:state.endpoint||''};lease=await transaction('readonly',s=>request(s.get('offlineAccess')));$('terminal').textContent=state.terminal;$('endpoint').value=state.endpoint||'';$('endpoint').readOnly=!!state.endpoint;$('loginButton').disabled=false;refreshAccessUI();
   $('status').textContent='Requiere validación online de terminal experimental';
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(e=>{$('message').textContent='No se pudo preparar la interfaz offline: '+e.message;});
   await new Promise(()=>{});
