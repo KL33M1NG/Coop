@@ -29,6 +29,12 @@ Prueba segura sin borrar la cola: exportar un respaldo y recuperarlo sobre la mi
 - Administración: página independiente `admin.html`, login ADMIN online, historial con número visible y UUID, filtros por día/semana/mes/año/todo, ingresos por día/medio/servicio/vendedor, gráficos simples, cierres e impresión/guardar PDF. Solo consulta registros confirmados del backend; no persiste informes ni credenciales en almacenamiento local.
 - No usar datos reales. La administración online no habilita venta offline ni reutiliza token VENTAS. El navegador permite guardar PDF desde la impresión.
 
+### Acceso unificado · Rev. 8
+
+Abrir `index.html` (entrada común). La contraseña online es validada por el backend: rol VENTAS abre la caja, rol ADMIN abre historial, estadísticas y cierres en la misma interfaz. El rol ADMIN no accede a IndexedDB ni puede iniciar sesión offline. No se persisten tokens. Una pestaña administrativa libera el bloqueo de caja; otra pestaña puede operar como VENTAS sin que administración modifique su cola. El bloqueo exclusivo sigue impidiendo dos cajas simultáneas de una misma terminal. `admin.html` se conserva como entrada de compatibilidad experimental; no es necesario para la operación normal.
+
+Validar en navegador: acceso VENTAS, acceso ADMIN en nueva pestaña de la misma entrada, cambio de filtro y exportación de informes, rechazo de segunda caja, cierre de sesión y regreso a la pantalla común. La autorización local, el respaldo y los tickets siguen exclusivos de VENTAS.
+
 ### Impresión térmica POS-58
 
 Rev. 5: original y copia en una única tira, área imprimible de 48 mm, longitud calculada según el contenido y línea de corte. Ambos llevan el mismo número de seis dígitos y monto; se identifica si la venta está confirmada o guardada localmente. La caja de pruebas imprime explícitamente SIN VALOR CONTABLE. Seleccionar una copia en Chrome, tamaño real, márgenes mínimos, sin gráficos de fondo; verificar el formato físico del controlador POS-58. El formato especial se aplica solo al bono y no a los informes.

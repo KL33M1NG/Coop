@@ -1,5 +1,5 @@
-const CACHE='coop-v3-authorized-test-ui-v7';
-const ASSETS=['./index.html','./core.js','./app.js','./sync.js','./transport-test.js','./style.css','./manifest.webmanifest','./icon.svg','./admin.html','./admin.js','./reports.css','./reports.js','./ticket.css','./ticket.js','./offline-access.js','./backup.js'];
+const CACHE='coop-v3-authorized-test-ui-v8';
+const ASSETS=['./index.html','./core.js','./app.js','./sync.js','./transport-test.js','./style.css','./manifest.webmanifest','./icon.svg','./admin.html','./admin.js','./reports.css','./reports.js','./ticket.css','./ticket.js','./offline-access.js','./backup.js','./admin-view.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
