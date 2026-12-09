@@ -22,5 +22,5 @@ const API = {
   agregarServicio:     (s)        => llamarAPI('agregarServicio', { servicio: s }),
   obtenerHistorial:    (filtro)   => llamarAPI('obtenerHistorial', { filtro }),
   obtenerEstadisticas: (filtro)   => llamarAPI('obtenerEstadisticas', { filtro }),
-  turnoActivo:         ()         => llamarAPI('turnoActivo')
+  turnoActivo:         (turno_id) => llamarAPI('turnoActivo', { turno_id })
 };
