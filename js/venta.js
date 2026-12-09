@@ -1,3 +1,4 @@
+const TURNO_SELECCIONADO = 'coop_turno_seleccionado';
 let TURNO_ACTUAL = null; 
 
 listo.then(async ok => {
@@ -8,27 +9,43 @@ listo.then(async ok => {
   configurarEventos();
 });
 
+function mostrarTurno(turno) {
+  TURNO_ACTUAL = turno;
+  const activo = Boolean(turno);
+  document.getElementById('estadoTurno').textContent = activo
+    ? `TURNO ACTIVO — ${turno.vendedor} — INICIADO ${turno.inicio}`
+    : 'SELECCIONE SU VENDEDOR PARA INICIAR O RETOMAR SU TURNO';
+  document.getElementById('seccionIniciarTurno').style.display = activo ? 'none' : 'block';
+  document.getElementById('seccionVenta').style.display = activo ? 'block' : 'none';
+  document.getElementById('seccionFinalizar').style.display = activo ? 'block' : 'none';
+}
+
 async function verificarTurno() {
+  let turnoId = sessionStorage.getItem(TURNO_SELECCIONADO);
+  if (!turnoId) {
+    // Recupera también una venta pendiente creada con la versión anterior.
+    const pendiente = sessionStorage.getItem('coop_venta_pendiente');
+    try {
+      if (pendiente) turnoId = JSON.parse(JSON.parse(pendiente).firma).turno_id;
+    } catch (e) {}
+  }
+  if (!turnoId) return mostrarTurno(null);
+
   try {
-    const r = await API.turnoActivo();
-    if(!r.ok)throw Error(r.error);
+    const r = await API.turnoActivo(turnoId);
+    if (!r.ok || (r.turno_id && r.turno_id !== turnoId)) {
+      throw Error(r.error || 'El servidor devolvió un turno diferente');
+    }
     if (r.turno_id) {
-      TURNO_ACTUAL = r;
-      document.getElementById('estadoTurno').innerHTML =
-        `<i class="fas fa-circle" style="color:#38a169;font-size:0.6rem;vertical-align:middle;"></i> TURNO ACTIVO — ${esc(r.vendedor)} — INICIADO ${esc(r.inicio)}`;
-      document.getElementById('seccionIniciarTurno').style.display = 'none';
-      document.getElementById('seccionVenta').style.display = 'block';
-      document.getElementById('seccionFinalizar').style.display = 'block';
+      sessionStorage.setItem(TURNO_SELECCIONADO, r.turno_id);
+      mostrarTurno(r);
     } else {
-      document.getElementById('estadoTurno').innerHTML =
-        `<i class="fas fa-circle" style="color:#e53e3e;font-size:0.6rem;vertical-align:middle;"></i> SIN TURNO ACTIVO`;
-      document.getElementById('seccionIniciarTurno').style.display = 'block';
-      document.getElementById('seccionVenta').style.display = 'none';
-      document.getElementById('seccionFinalizar').style.display = 'none';
+      sessionStorage.removeItem(TURNO_SELECCIONADO);
+      mostrarTurno(null);
     }
   } catch (e) {
-    document.getElementById('estadoTurno').textContent = 'ERROR AL VERIFICAR TURNO';
-    mostrarToast('ERROR AL CONECTAR CON EL SERVIDOR', 'error');
+    document.getElementById('estadoTurno').textContent = 'ERROR AL VERIFICAR SU TURNO';
+    mostrarToast('NO SE PUDO VERIFICAR SU TURNO. ACTUALICE LA PÁGINA.', 'error');
   }
 }
 
@@ -57,8 +74,12 @@ function configurarEventos() {
     conCarga(btn, 'INICIANDO...', async () => {
       const r = await API.iniciarTurno(vendedor);
       if (!r.ok) return mostrarToast('ERROR: ' + r.error, 'error');
-      mostrarToast(`TURNO INICIADO — ${vendedor}`, 'success');
-      setTimeout(() => location.reload(), 900);
+      if (!r.turno_id || r.vendedor !== vendedor) {
+        return mostrarToast('EL SERVIDOR DEVOLVIÓ UN TURNO DIFERENTE', 'error');
+      }
+      sessionStorage.setItem(TURNO_SELECCIONADO, r.turno_id);
+      mostrarTurno(r);
+      mostrarToast(`TURNO ${r.retomado ? 'RETOMADO' : 'INICIADO'} — ${vendedor}`, 'success');
     });
   });
 
@@ -134,6 +155,8 @@ async function finalizarTurno() {
   const r = await API.finalizarTurno(TURNO_ACTUAL.turno_id);
   if (!r.ok) { mostrarToast('ERROR: ' + r.error, 'error'); return; }
 
+  sessionStorage.removeItem(TURNO_SELECCIONADO);
+  TURNO_ACTUAL = null;
   document.getElementById('seccionVenta').style.display='none';
   document.getElementById('seccionFinalizar').style.display='none';
   document.getElementById('estadoTurno').textContent='TURNO CERRADO Y GUARDADO';
